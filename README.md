@@ -4,6 +4,8 @@ A [Herdr](https://herdr.dev) plugin: native macOS notifications for Claude
 Code panes, with the workspace, and the agent's actual last message or
 question — not just `"claude finished: workspace · 1"`.
 
+![Notification example](assets/notification.png)
+
 ## Install
 
 ```bash
