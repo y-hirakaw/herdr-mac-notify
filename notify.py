@@ -27,7 +27,7 @@ CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 # for the state that just changed (e.g. an AskUserQuestion tool_use): the
 # screen can flip to `blocked` slightly before that line is fully flushed to
 # disk, and reading it mid-write would silently fall back to older content.
-DEBOUNCE_SECONDS = 3.0
+DEBOUNCE_SECONDS = 1.5
 
 # Lines that are Claude Code TUI chrome rather than actual message content:
 # box-drawing separators, the input prompt, the mode/effort status bar, and
