@@ -8,12 +8,43 @@ for a "something needs me" notification.
 
 import json
 import os
+import re
 import subprocess
 import sys
 
 NOTIFY_STATES = {"blocked", "done"}
 HERDR_BIN = os.environ.get("HERDR_BIN_PATH", "herdr")
 EXCERPT_MAX_CHARS = 200
+EXCERPT_READ_LINES = 80
+EXCERPT_TAIL_LINES = 8
+CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
+
+# Lines that are Claude Code TUI chrome rather than actual message content:
+# box-drawing separators, the input prompt, the mode/effort status bar, and
+# the trailing tip hint. Filtered out so the excerpt is the agent's last real
+# reply instead of decoration around it.
+SEPARATOR_LINE_RE = re.compile(r"^[\s─━═╌╍╾╼\-_=]*$")
+CHROME_PREFIXES = ("❯", "⏸", "⏵", "▶", "⎿", "⏺", "✽")
+CHROME_SUBSTRINGS = (
+    "esc to interrupt",
+    "(click)",
+    "shift+tab to cycle",
+)
+
+
+def is_chrome_line(line):
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if SEPARATOR_LINE_RE.match(line):
+        return True
+    if stripped.startswith(CHROME_PREFIXES):
+        return True
+    if "/effort" in stripped and "·" in stripped:
+        return True
+    if any(marker in stripped for marker in CHROME_SUBSTRINGS):
+        return True
+    return False
 
 
 def herdr_json(*args):
@@ -40,16 +71,8 @@ def workspace_label(workspace_id):
     return response.get("result", {}).get("workspace", {}).get("label")
 
 
-def pane_excerpt(pane_id):
-    if not pane_id:
-        return None
-    response = herdr_json("pane", "get", pane_id)
-    if response:
-        pane = response.get("result", {}).get("pane", {})
-        title = pane.get("terminal_title_stripped") or pane.get("terminal_title")
-        if title:
-            return title
-
+def last_message_excerpt(pane_id):
+    """Best-effort excerpt of the agent's actual last reply, not UI chrome."""
     try:
         result = subprocess.run(
             [
@@ -60,7 +83,7 @@ def pane_excerpt(pane_id):
                 "--source",
                 "recent-unwrapped",
                 "--lines",
-                "8",
+                str(EXCERPT_READ_LINES),
             ],
             capture_output=True,
             text=True,
@@ -68,8 +91,94 @@ def pane_excerpt(pane_id):
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    return lines[-1] if lines else None
+
+    content_lines = [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if not is_chrome_line(line)
+    ]
+    if not content_lines:
+        return None
+    return " ".join(content_lines[-EXCERPT_TAIL_LINES:])
+
+
+def pane_title(pane):
+    return pane.get("terminal_title_stripped") or pane.get("terminal_title")
+
+
+def claude_transcript_path(cwd, session_id):
+    """Claude Code's own convention: ~/.claude/projects/<cwd with / replaced
+    by ->/<session-id>.jsonl.
+
+    Undocumented and Claude-Code-internal, not a Herdr API. Best-effort only;
+    callers must fall back gracefully if the file is missing or unreadable.
+    """
+    if not cwd or not session_id:
+        return None
+    slug = cwd.replace("/", "-")
+    path = os.path.join(CLAUDE_PROJECTS_DIR, slug, f"{session_id}.jsonl")
+    return path if os.path.isfile(path) else None
+
+
+def last_assistant_text_from_transcript(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return None
+
+    for line in reversed(lines):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("type") != "assistant":
+            continue
+        content = entry.get("message", {}).get("content")
+        if not isinstance(content, list):
+            continue
+        texts = [
+            block.get("text", "").strip()
+            for block in content
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and block.get("text", "").strip()
+        ]
+        if texts:
+            return " ".join(texts)
+    return None
+
+
+def transcript_excerpt(pane):
+    """Exact last spoken text, straight from Claude Code's own session log.
+
+    Only available once Herdr's Claude Code integration has reported a native
+    session reference for this pane (`agent_session`). Falls through to
+    screen-based extraction otherwise.
+    """
+    session = pane.get("agent_session")
+    if not session or session.get("agent") != "claude" or session.get("kind") != "id":
+        return None
+    cwd = pane.get("foreground_cwd") or pane.get("cwd")
+    path = claude_transcript_path(cwd, session.get("value"))
+    if not path:
+        return None
+    return last_assistant_text_from_transcript(path)
+
+
+def pane_excerpt(pane_id):
+    if not pane_id:
+        return None
+    response = herdr_json("pane", "get", pane_id)
+    pane = response.get("result", {}).get("pane", {}) if response else {}
+    return (
+        transcript_excerpt(pane)
+        or last_message_excerpt(pane_id)
+        or pane_title(pane)
+    )
 
 
 def applescript_quote(value):
