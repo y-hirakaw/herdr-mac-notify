@@ -1,0 +1,11 @@
+id = "mac-notify"
+name = "Mac Notify"
+version = "0.1.0"
+min_herdr_version = "0.7.4"
+description = "Native macOS notifications for agent state changes, with workspace, pane, and a one-line excerpt"
+platforms = ["macos"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["python3", "notify.py"]
+platforms = ["macos"]
