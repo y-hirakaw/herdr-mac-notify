@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 NOTIFY_STATES = {"blocked", "done"}
 HERDR_BIN = os.environ.get("HERDR_BIN_PATH", "herdr")
@@ -18,6 +19,10 @@ EXCERPT_MAX_CHARS = 200
 EXCERPT_READ_LINES = 80
 EXCERPT_TAIL_LINES = 8
 CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
+# Mirrors Herdr's own ui.toast.delay_seconds: a status can flicker (e.g. a
+# brief blocked reading mid-turn) before settling. Waiting and re-checking
+# avoids notifying on a transient state with a stale excerpt.
+DEBOUNCE_SECONDS = 1.5
 
 # Lines that are Claude Code TUI chrome rather than actual message content:
 # box-drawing separators, the input prompt, the mode/effort status bar, and
@@ -169,11 +174,7 @@ def transcript_excerpt(pane):
     return last_assistant_text_from_transcript(path)
 
 
-def pane_excerpt(pane_id):
-    if not pane_id:
-        return None
-    response = herdr_json("pane", "get", pane_id)
-    pane = response.get("result", {}).get("pane", {}) if response else {}
+def pane_excerpt(pane_id, pane):
     return (
         transcript_excerpt(pane)
         or last_message_excerpt(pane_id)
@@ -211,9 +212,19 @@ def main():
         return
 
     pane_id = data.get("pane_id")
+    if not pane_id:
+        return
+
+    time.sleep(DEBOUNCE_SECONDS)
+
+    response = herdr_json("pane", "get", pane_id)
+    pane = response.get("result", {}).get("pane", {}) if response else {}
+    if pane.get("agent_status") != status:
+        return  # transient; whatever it settles on will fire its own event
+
     agent = data.get("display_agent") or data.get("agent") or "agent"
     subtitle = workspace_label(data.get("workspace_id")) or data.get("workspace_id") or ""
-    body = (pane_excerpt(pane_id) or "(no recent output)")[:EXCERPT_MAX_CHARS]
+    body = (pane_excerpt(pane_id, pane) or "(no recent output)")[:EXCERPT_MAX_CHARS]
 
     show_notification(f"{agent} {status}", subtitle, body)
 

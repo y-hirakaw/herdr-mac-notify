@@ -1,8 +1,8 @@
-id = "mac-notify"
-name = "Mac Notify"
+id = "cc-mac-notify"
+name = "Claude Code Mac Notify"
 version = "0.1.0"
 min_herdr_version = "0.7.4"
-description = "Native macOS notifications for agent state changes, with workspace, pane, and a one-line excerpt"
+description = "Native macOS notifications for Claude Code agent state changes, with workspace, pane, and the agent's actual last message"
 platforms = ["macos"]
 
 [[events]]
