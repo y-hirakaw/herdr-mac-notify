@@ -29,6 +29,9 @@ DEBOUNCE_SECONDS = 1.5
 # the trailing tip hint. Filtered out so the excerpt is the agent's last real
 # reply instead of decoration around it.
 SEPARATOR_LINE_RE = re.compile(r"^[\s─━═╌╍╾╼\-_=]*$")
+# Claude Code's own auto-generated git status banner (e.g. "Committed abc123,
+# pushed to main"), not the agent's own words.
+GIT_STATUS_RE = re.compile(r"^(Committed|Reverted|Merged)\s+[0-9a-fA-F]{6,40}\b")
 CHROME_PREFIXES = ("❯", "⏸", "⏵", "▶", "⎿", "⏺", "✽")
 CHROME_SUBSTRINGS = (
     "esc to interrupt",
@@ -44,6 +47,8 @@ def is_chrome_line(line):
     if SEPARATOR_LINE_RE.match(line):
         return True
     if stripped.startswith(CHROME_PREFIXES):
+        return True
+    if GIT_STATUS_RE.match(stripped):
         return True
     if "/effort" in stripped and "·" in stripped:
         return True
