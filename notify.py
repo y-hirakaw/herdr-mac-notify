@@ -22,7 +22,12 @@ CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 # Mirrors Herdr's own ui.toast.delay_seconds: a status can flicker (e.g. a
 # brief blocked reading mid-turn) before settling. Waiting and re-checking
 # avoids notifying on a transient state with a stale excerpt.
-DEBOUNCE_SECONDS = 1.5
+#
+# Also gives Claude Code's own session log time to finish writing the entry
+# for the state that just changed (e.g. an AskUserQuestion tool_use): the
+# screen can flip to `blocked` slightly before that line is fully flushed to
+# disk, and reading it mid-write would silently fall back to older content.
+DEBOUNCE_SECONDS = 3.0
 
 # Lines that are Claude Code TUI chrome rather than actual message content:
 # box-drawing separators, the input prompt, the mode/effort status bar, and
@@ -144,11 +149,30 @@ def ask_user_question_text(block):
     return " / ".join(parts) or None
 
 
+def read_transcript_lines(path):
+    """Read transcript lines, retrying once if the last line looks like it
+    was caught mid-write (incomplete JSON)."""
+    for attempt in range(2):
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                lines = handle.readlines()
+        except OSError:
+            return None
+        last_nonblank = next((l for l in reversed(lines) if l.strip()), None)
+        if last_nonblank is None:
+            return lines
+        try:
+            json.loads(last_nonblank.strip())
+            return lines
+        except json.JSONDecodeError:
+            if attempt == 0:
+                time.sleep(0.5)
+    return lines
+
+
 def last_assistant_text_from_transcript(path):
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            lines = handle.readlines()
-    except OSError:
+    lines = read_transcript_lines(path)
+    if lines is None:
         return None
 
     for line in reversed(lines):
