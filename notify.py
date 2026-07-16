@@ -130,6 +130,20 @@ def claude_transcript_path(cwd, session_id):
     return path if os.path.isfile(path) else None
 
 
+def ask_user_question_text(block):
+    """AskUserQuestion is a tool_use, not a text block, but the question is
+    exactly what a `blocked` notification should show — Claude is waiting on
+    an answer, same as if it had just said it."""
+    if block.get("name") != "AskUserQuestion":
+        return None
+    questions = block.get("input", {}).get("questions")
+    if not isinstance(questions, list) or not questions:
+        return None
+    parts = [q.get("question", "").strip() for q in questions if isinstance(q, dict)]
+    parts = [part for part in parts if part]
+    return " / ".join(parts) or None
+
+
 def last_assistant_text_from_transcript(path):
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -159,6 +173,11 @@ def last_assistant_text_from_transcript(path):
         ]
         if texts:
             return " ".join(texts)
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                question = ask_user_question_text(block)
+                if question:
+                    return question
     return None
 
 

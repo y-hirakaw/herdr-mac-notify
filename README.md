@@ -30,11 +30,13 @@ notification body from the first of these that works:
    reported a native session reference for the pane (`agent_session` on
    `herdr pane get`), the plugin reads
    `~/.claude/projects/<cwd with / replaced by ->/<session-id>.jsonl` directly
-   and takes the last assistant `text` block. This is exact — no screen
-   parsing — but it is a Claude Code storage convention, not a documented
-   Herdr or Claude Code API, and requires the integration installed
-   (`herdr integration install claude`) with the pane's session already
-   reported.
+   and takes the last assistant `text` block, or the last `AskUserQuestion`
+   tool call's question text if that's what's actually blocking (a question
+   is a `tool_use`, not a `text` block, but it's what should show up in the
+   notification). This is exact — no screen parsing — but it is a Claude Code
+   storage convention, not a documented Herdr or Claude Code API, and
+   requires the integration installed (`herdr integration install claude`)
+   with the pane's session already reported.
 2. **Screen scraping** (`herdr pane read --source recent-unwrapped`), with
    Claude Code TUI chrome (box-drawing separators, the input prompt, the
    mode/effort status bar, tool-call and spinner lines) filtered out. Used
