@@ -11,7 +11,7 @@ same event Herdr uses internally and builds a fuller notification itself.
 ## Install
 
 ```bash
-herdr plugin install <owner>/herdr-mac-notify
+herdr plugin install y-hirakaw/herdr-mac-notify
 ```
 
 ## How it works
