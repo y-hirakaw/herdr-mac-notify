@@ -37,7 +37,7 @@ SEPARATOR_LINE_RE = re.compile(r"^[\s─━═╌╍╾╼\-_=]*$")
 # Claude Code's own auto-generated git status banner (e.g. "Committed abc123,
 # pushed to main"), not the agent's own words.
 GIT_STATUS_RE = re.compile(r"^(Committed|Reverted|Merged)\s+[0-9a-fA-F]{6,40}\b")
-CHROME_PREFIXES = ("❯", "⏸", "⏵", "▶", "⎿", "⏺", "✽")
+CHROME_PREFIXES = ("❯", "⏸", "⏵", "▶", "⎿", "⏺", "✽", "☐", "☒", "☑")
 CHROME_SUBSTRINGS = (
     "esc to interrupt",
     "(click)",
@@ -170,10 +170,36 @@ def read_transcript_lines(path):
     return lines
 
 
+def is_genuine_user_message(entry):
+    """True for real human input, false for a tool_result round-trip (which
+    doesn't mark the end of the agent's current reply)."""
+    content = entry.get("message", {}).get("content")
+    if isinstance(content, str):
+        return bool(content.strip())
+    if isinstance(content, list):
+        return any(
+            isinstance(block, dict) and block.get("type") != "tool_result"
+            for block in content
+        )
+    return False
+
+
 def last_assistant_text_from_transcript(path):
+    """The agent's full final reply, not just its last fragment.
+
+    A single reply can span multiple consecutive assistant entries (tool
+    calls in between, or Claude Code splitting a long response), so this
+    merges every text block back to the last genuine user message rather
+    than reading only the most recent assistant entry — otherwise the
+    excerpt is whatever came last (e.g. after a TodoWrite update), not the
+    reply's actual beginning.
+    """
     lines = read_transcript_lines(path)
     if lines is None:
         return None
+
+    collected_texts = []
+    checked_most_recent = False
 
     for line in reversed(lines):
         line = line.strip()
@@ -183,26 +209,42 @@ def last_assistant_text_from_transcript(path):
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if entry.get("type") != "assistant":
+
+        entry_type = entry.get("type")
+        if entry_type == "user":
+            if is_genuine_user_message(entry):
+                break
             continue
+        if entry_type != "assistant":
+            continue
+
         content = entry.get("message", {}).get("content")
         if not isinstance(content, list):
             continue
-        texts = [
+
+        entry_texts = [
             block.get("text", "").strip()
             for block in content
             if isinstance(block, dict)
             and block.get("type") == "text"
             and block.get("text", "").strip()
         ]
-        if texts:
-            return " ".join(texts)
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                question = ask_user_question_text(block)
-                if question:
-                    return question
-    return None
+
+        if not checked_most_recent:
+            checked_most_recent = True
+            if not entry_texts:
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        question = ask_user_question_text(block)
+                        if question:
+                            # The last thing the agent did is ask and wait;
+                            # that's the whole excerpt, not earlier text.
+                            return question
+
+        if entry_texts:
+            collected_texts = entry_texts + collected_texts
+
+    return " ".join(collected_texts) if collected_texts else None
 
 
 def transcript_excerpt(pane):
